@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>5G Slicing Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    :root {
+      --bg: #0a0e1a; --panel: #111827; --border: #1e293b;
+      --embb: #3b82f6; --urllc: #10b981; --mmtc: #f59e0b;
+      --text: #e2e8f0; --muted: #64748b;
+    }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background:var(--bg); color:var(--text); font-family:'Segoe UI',sans-serif; }
+
+    header {
+      background: linear-gradient(90deg, #0f172a, #1e3a5f);
+      padding: 16px 32px;
+      display: flex; align-items: center; gap: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size:1.5rem; font-weight:700; color:#60a5fa; }
+    header span { font-size:.85rem; color:var(--muted); }
+
+    .grid { display:grid; grid-template-columns: 2fr 1fr; gap:16px; padding:16px; }
+    .panel {
+      background:var(--panel); border:1px solid var(--border);
+      border-radius:12px; padding:20px;
+    }
+    .panel h2 { font-size:1rem; color:#94a3b8; margin-bottom:14px; text-transform:uppercase; letter-spacing:.05em; }
+    .chart { width:100%; height:280px; }
+
+    /* Topology */
+    .topo-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .topo-item { background:#1e293b; border-radius:8px; padding:12px; text-align:center; }
+    .topo-item .val { font-size:2rem; font-weight:700; }
+    .topo-item .lbl { font-size:.75rem; color:var(--muted); margin-top:4px; }
+    .embb-c { color:var(--embb); } .urllc-c { color:var(--urllc); } .mmtc-c { color:var(--mmtc); }
+
+    /* Algorithm selector */
+    select, button {
+      background:#1e293b; color:var(--text); border:1px solid var(--border);
+      border-radius:8px; padding:8px 14px; cursor:pointer;
+    }
+    button { background:#2563eb; border-color:#3b82f6; }
+    button:hover { background:#1d4ed8; }
+
+    .slice-bars { display:flex; gap:10px; margin-top:10px; }
+    .bar-wrap { flex:1; }
+    .bar-label { font-size:.75rem; color:var(--muted); margin-bottom:4px; }
+    .bar-bg { background:#1e293b; border-radius:6px; height:28px; overflow:hidden; }
+    .bar-fill { height:100%; border-radius:6px; display:flex; align-items:center; padding-left:8px; font-size:.8rem; font-weight:600; transition:width .5s ease; }
+    .status-dot { width:8px; height:8px; border-radius:50%; background:#10b981; display:inline-block; margin-right:6px; animation:pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="status-dot"></span>
+  <h1>5G Network Slicing Dashboard</h1>
+  <span>Smart Urban | ns-3 + 5G-LENA | PRB = 52 total</span>
+</header>
+
+<div class="grid">
+
+  <!-- PRB Timeline -->
+  <div class="panel">
+    <h2>📊 PRB Utilisés par Slice (temps réel)</h2>
+    <div id="prbChart" class="chart"></div>
+  </div>
+
+  <!-- Topology Info -->
+  <div class="panel">
+    <h2>🗺️ Topologie Smart Urban</h2>
+    <div class="topo-grid" id="topoInfo">
+      <div class="topo-item"><div class="val" style="color:#ef4444">3</div><div class="lbl">gNodeB</div></div>
+      <div class="topo-item"><div class="val embb-c">10</div><div class="lbl">UE eMBB</div></div>
+      <div class="topo-item"><div class="val urllc-c">8</div><div class="lbl">UE URLLC</div></div>
+      <div class="topo-item"><div class="val mmtc-c">20</div><div class="lbl">UE mMTC (IoT)</div></div>
+    </div>
+    <br>
+    <div class="topo-item" style="margin-top:8px">
+      <div class="lbl">Fréquence / Bande / PRB Total</div>
+      <div class="val" style="font-size:1rem;color:#94a3b8">3.5 GHz | 10 MHz | 52 PRB</div>
+    </div>
+  </div>
+
+  <!-- Histogramme distribution -->
+  <div class="panel">
+    <h2>📈 Distribution PRB par Slice</h2>
+    <div id="histChart" class="chart"></div>
+  </div>
+
+  <!-- Algorithme Control -->
+  <div class="panel">
+    <h2>⚙️ Contrôle Algorithme d'Allocation</h2>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+      <select id="algoSelect">
+        <optgroup label="Sans IA">
+          <option value="equal_share">Equal Share</option>
+          <option value="wfq">WFQ (Weighted Fair Queuing)</option>
+          <option value="proportional">Proportional</option>
+        </optgroup>
+        <optgroup label="ML / IA">
+          <option value="random_forest">Random Forest (~97%)</option>
+          <option value="xgboost">XGBoost (~98%)</option>
+          <option value="lstm">LSTM (Temporel)</option>
+        </optgroup>
+        <optgroup label="Renforcement">
+          <option value="dqn">DQN (Deep Q-Network)</option>
+        </optgroup>
+      </select>
+      <button onclick="runAllocation()">▶ Appliquer</button>
+    </div>
+    <div class="slice-bars">
+      <div class="bar-wrap">
+        <div class="bar-label">eMBB</div>
+        <div class="bar-bg"><div id="barEmbb" class="bar-fill" style="width:48%;background:var(--embb)">25</div></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label">URLLC</div>
+        <div class="bar-bg"><div id="barUrllc" class="bar-fill" style="width:29%;background:var(--urllc)">15</div></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label">mMTC</div>
+        <div class="bar-bg"><div id="barMmtc" class="bar-fill" style="width:23%;background:var(--mmtc)">12</div></div>
+      </div>
+    </div>
+    <div id="algoResult" style="margin-top:12px; color:var(--muted); font-size:.85rem;"></div>
+  </div>
+
+</div>
+
+<script>
+// ── PRB Temps Réel ────────────────────────────────────────────────────────────
+let times=[], eMBB=[], URLLC=[], mMTC=[];
+
+function genData(base, noise) {
+  return base + (Math.random()-0.5)*noise;
+}
+
+function updatePRBChart() {
+  const t = times.length;
+  times.push(t);
+  eMBB.push(Math.round(genData(24, 6)));
+  URLLC.push(Math.round(genData(15, 4)));
+  mMTC.push(Math.round(genData(11, 3)));
+  if (times.length > 60) { times.shift(); eMBB.shift(); URLLC.shift(); mMTC.shift(); }
+
+  Plotly.react('prbChart', [
+    {x:times, y:eMBB,  name:'eMBB',  line:{color:'#3b82f6',width:2}, mode:'lines'},
+    {x:times, y:URLLC, name:'URLLC', line:{color:'#10b981',width:2}, mode:'lines'},
+    {x:times, y:mMTC,  name:'mMTC',  line:{color:'#f59e0b',width:2}, mode:'lines'}
+  ], {
+    paper_bgcolor:'transparent', plot_bgcolor:'transparent',
+    font:{color:'#94a3b8', size:11},
+    xaxis:{title:'Temps (s)', gridcolor:'#1e293b'},
+    yaxis:{title:'PRB', gridcolor:'#1e293b', range:[0,52]},
+    legend:{x:0,y:1, bgcolor:'transparent'},
+    margin:{t:10,b:40,l:50,r:10}
+  });
+}
+
+// ── Histogramme ───────────────────────────────────────────────────────────────
+function updateHistogram() {
+  Plotly.react('histChart', [{
+    x:['eMBB','URLLC','mMTC'],
+    y:[eMBB.slice(-1)[0]||25, URLLC.slice(-1)[0]||15, mMTC.slice(-1)[0]||12],
+    type:'bar',
+    marker:{color:['#3b82f6','#10b981','#f59e0b']},
+    text:[eMBB.slice(-1)[0], URLLC.slice(-1)[0], mMTC.slice(-1)[0]],
+    textposition:'outside'
+  }], {
+    paper_bgcolor:'transparent', plot_bgcolor:'transparent',
+    font:{color:'#94a3b8'},
+    yaxis:{range:[0,52], gridcolor:'#1e293b'},
+    xaxis:{gridcolor:'#1e293b'},
+    margin:{t:10,b:40,l:50,r:10},
+    bargap:0.3
+  });
+}
+
+// ── Algorithme ────────────────────────────────────────────────────────────────
+function runAllocation() {
+  const algo = document.getElementById('algoSelect').value;
+  // Simulation locale (remplacer par appel API Flask)
+  const allocs = {
+    equal_share:  {eMBB:17, URLLC:17, mMTC:18},
+    wfq:          {eMBB:23, URLLC:22, mMTC:7},
+    proportional: {eMBB:28, URLLC:14, mMTC:10},
+    random_forest:{eMBB:26, URLLC:16, mMTC:10},
+    xgboost:      {eMBB:27, URLLC:15, mMTC:10},
+    lstm:         {eMBB:25, URLLC:17, mMTC:10},
+    dqn:          {eMBB:24, URLLC:18, mMTC:10}
+  };
+  const a = allocs[algo] || {eMBB:25, URLLC:15, mMTC:12};
+
+  document.getElementById('barEmbb').style.width  = (a.eMBB/52*100)+'%';
+  document.getElementById('barUrllc').style.width = (a.URLLC/52*100)+'%';
+  document.getElementById('barMmtc').style.width  = (a.mMTC/52*100)+'%';
+  document.getElementById('barEmbb').innerText  = a.eMBB;
+  document.getElementById('barUrllc').innerText = a.URLLC;
+  document.getElementById('barMmtc').innerText  = a.mMTC;
+  document.getElementById('algoResult').innerText =
+    `✓ ${algo.replace('_',' ')} → eMBB:${a.eMBB} | URLLC:${a.URLLC} | mMTC:${a.mMTC} PRB`;
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+for(let i=0;i<30;i++) { times.push(i); eMBB.push(Math.round(genData(24,6)));
+  URLLC.push(Math.round(genData(15,4))); mMTC.push(Math.round(genData(11,3))); }
+updatePRBChart(); updateHistogram();
+setInterval(()=>{ updatePRBChart(); updateHistogram(); }, 1500);
+</script>
+</body>
+</html>

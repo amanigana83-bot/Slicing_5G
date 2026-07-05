@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5G Slicing — Dashboard</title>
+<script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=DM+Sans:wght@300;400;500;600&display=swap');
+
+:root {
+  --bg:      #07090e;
+  --panel:   #0c1018;
+  --panel2:  #0f1420;
+  --border:  #181f2e;
+  --border2: #202840;
+  --embb:    #4a9eff;
+  --urllc:   #00d68f;
+  --mmtc:    #f5a623;
+  --ai-acc:  #b06aff;
+  --noai-c:  #38bdf8;
+  --good:    #00d68f;
+  --warn:    #f5a623;
+  --bad:     #f05c5c;
+  --text:    #dce5f0;
+  --muted:   #4a5a72;
+  --dim:     #2a3548;
+  --mono:    'JetBrains Mono', monospace;
+  --sans:    'DM Sans', sans-serif;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { height:100%; overflow:hidden; }
+body { background:var(--bg); color:var(--text); font-family:var(--sans); font-size:13px; }
+
+/* ══ HEADER ══════════════════════════════════════════ */
+.hdr {
+  height:52px; background:var(--panel);
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:16px;
+  padding:0 20px; position:sticky; top:0; z-index:200;
+}
+.hdr-logo { font-family:var(--mono); font-size:.85rem; font-weight:600; color:#5b9fff; letter-spacing:.06em; }
+.hdr-badge {
+  background:var(--panel2); border:1px solid var(--border2);
+  border-radius:20px; padding:2px 10px;
+  font-size:.68rem; color:var(--muted); font-family:var(--mono);
+}
+.live-dot { width:7px; height:7px; border-radius:50%; background:var(--good); animation:blink 2s infinite; }
+@keyframes blink { 0%,100%{opacity:1;box-shadow:0 0 6px var(--good)} 50%{opacity:.2;box-shadow:none} }
+.nav { display:flex; gap:4px; margin-left:auto; }
+.ntab {
+  padding:5px 16px; border-radius:6px; font-size:.8rem; font-weight:500;
+  cursor:pointer; border:1px solid transparent; transition:.2s; letter-spacing:.02em;
+}
+.ntab.ai   { border-color:var(--ai-acc); color:var(--ai-acc); }
+.ntab.noai { border-color:var(--noai-c); color:var(--noai-c); }
+.ntab.ai.on   { background:var(--ai-acc); color:#fff; }
+.ntab.noai.on { background:#0284c7;       color:#fff; }
+
+/* ══ LAYOUT ══════════════════════════════════════════ */
+.wrap { display:flex; height:calc(100vh - 52px); }
+
+.lp { /* left panel */
+  width:300px; min-width:300px;
+  background:var(--panel); border-right:1px solid var(--border);
+  overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:12px;
+}
+.rp { /* right panel */
+  flex:1; overflow-y:auto; padding:14px;
+  display:flex; flex-direction:column; gap:12px;
+}
+
+.page { display:none; width:100%; height:100%; }
+.page.on { display:flex; }
+
+/* ══ CARDS ═══════════════════════════════════════════ */
+.card { background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:14px; }
+.ctitle {
+  font-size:.62rem; font-weight:600; text-transform:uppercase;
+  letter-spacing:.14em; color:var(--muted); margin-bottom:12px;
+  display:flex; align-items:center; gap:6px;
+}
+.ctitle::before { content:''; width:3px; height:12px; border-radius:2px; background:currentColor; }
+
+/* ══ TOPOLOGY ════════════════════════════════════════ */
+.tg { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px; }
+.ts { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:8px; text-align:center; }
+.ts .v { font-size:1.6rem; font-weight:600; font-family:var(--mono); line-height:1; }
+.ts .l { font-size:.6rem; color:var(--muted); margin-top:3px; }
+.tinfo { background:var(--bg); border-radius:6px; padding:8px 10px; font-size:.72rem; color:var(--muted); line-height:1.9; }
+.tinfo b { color:var(--text); font-weight:500; }
+
+/* ══ ALGO SELECTOR ═══════════════════════════════════ */
+.aitem {
+  display:flex; align-items:center; gap:8px;
+  padding:8px 10px; background:var(--bg);
+  border:1px solid var(--border); border-radius:7px;
+  cursor:pointer; transition:.15s; margin-bottom:5px; font-size:.8rem;
+}
+.aitem:hover { border-color:var(--border2); }
+.aitem.on.ai   { border-color:var(--ai-acc); background:#1a0e2e; }
+.aitem.on.noai { border-color:var(--noai-c); background:#0a1e2e; }
+.adot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+.aname { flex:1; font-weight:500; }
+.aacc  { font-family:var(--mono); font-size:.68rem; color:var(--muted); }
+.abadge { font-size:.58rem; padding:1px 6px; border-radius:3px; font-weight:700; text-transform:uppercase; }
+.bml  { background:#2d1a4a; color:#b06aff; }
+.brl  { background:#0a2a1a; color:#00d68f; }
+.bfx  { background:#0a1e2e; color:#38bdf8; }
+.bprio{ background:#1a1428; color:#a78bfa; }
+.bprop{ background:#1e1408; color:#f5a623; }
+
+/* ══ PRB BARS ════════════════════════════════════════ */
+.pbrow { margin-bottom:8px; }
+.pbrow .pl { display:flex; justify-content:space-between; font-size:.7rem; color:var(--muted); margin-bottom:3px; }
+.pbg { background:var(--bg); border:1px solid var(--border); border-radius:4px; height:22px; overflow:hidden; }
+.pbf { height:100%; display:flex; align-items:center; padding-left:7px; font-size:.7rem; font-weight:600; font-family:var(--mono); border-radius:4px; transition:width .6s ease; }
+
+/* ══ APPLY BUTTON ════════════════════════════════════ */
+.abtn {
+  width:100%; padding:9px; border-radius:7px; border:none;
+  font-family:var(--sans); font-size:.82rem; font-weight:600;
+  cursor:pointer; letter-spacing:.03em; transition:.2s; margin-top:8px;
+}
+.abtn.ai   { background:linear-gradient(135deg,#7c3aed,#a855f7); color:#fff; }
+.abtn.noai { background:linear-gradient(135deg,#0284c7,#0ea5e9); color:#fff; }
+.abtn:hover { opacity:.85; transform:translateY(-1px); }
+
+/* ══ SLA STATUS PILLS ════════════════════════════════ */
+.sla-row { display:flex; gap:6px; margin-top:8px; }
+.sla-pill { flex:1; background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:7px; text-align:center; }
+.sla-pill .sv { font-family:var(--mono); font-size:.85rem; font-weight:600; }
+.sla-pill .sl { font-size:.6rem; color:var(--muted); margin-top:2px; }
+
+/* ══ KPI ROW ═════════════════════════════════════════ */
+.krow { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.kcard { background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:10px; }
+.kcard .slice-lbl { font-size:.62rem; text-transform:uppercase; letter-spacing:.1em; margin-bottom:6px; }
+.kcard .mrow { display:flex; justify-content:space-between; font-size:.7rem; color:var(--muted); margin:2px 0; }
+.kcard .mv { font-family:var(--mono); font-size:.72rem; }
+
+/* ══ SECTION LABEL ═══════════════════════════════════ */
+.sec-lbl {
+  font-size:.62rem; font-weight:700; text-transform:uppercase;
+  letter-spacing:.14em; color:var(--dim);
+  display:flex; align-items:center; gap:8px;
+  margin: 4px 0 8px;
+}
+.sec-lbl::after { content:''; flex:1; height:1px; background:var(--border); }
+
+/* ══ CHART GRIDS ═════════════════════════════════════ */
+.g2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.g4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+.cbox { background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:12px; }
+.cbox .ct { font-size:.6rem; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; margin-bottom:8px; display:flex; align-items:center; gap:5px; }
+.ch  { width:100%; height:170px; }
+.chl { width:100%; height:210px; }
+
+/* ══ MINI METRIC CARDS ═══════════════════════════════ */
+.mmc { background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:10px 12px; }
+.mmc .mmv { font-size:1.4rem; font-weight:600; font-family:var(--mono); line-height:1; }
+.mmc .mml { font-size:.62rem; color:var(--muted); margin-top:4px; }
+.mmc .mmb { font-size:.6rem; font-family:var(--mono); color:var(--muted); margin-top:3px; }
+
+/* ══ TABLE ═══════════════════════════════════════════ */
+.ct-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:.72rem; }
+th { color:var(--muted); padding:6px 8px; text-align:left; border-bottom:1px solid var(--border); font-size:.6rem; text-transform:uppercase; letter-spacing:.08em; white-space:nowrap; }
+td { padding:7px 8px; border-bottom:1px solid var(--bg); white-space:nowrap; }
+tr:hover td { background:var(--bg); }
+.good  { color:var(--good); font-weight:500; }
+.warn2 { color:var(--warn); }
+.bad2  { color:var(--bad);  }
+.tag { display:inline-block; padding:1px 6px; border-radius:3px; font-size:.6rem; font-weight:700; }
+
+/* ══ SCROLLBAR ═══════════════════════════════════════ */
+::-webkit-scrollbar { width:3px; height:3px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
+</style>
+</head>
+<body>
+
+<!-- ══ HEADER ══════════════════════════════════════ -->
+<div class="hdr">
+  <span class="live-dot"></span>
+  <span class="hdr-logo">5G · SLICING · DASHBOARD</span>
+  <span class="hdr-badge">ns-3.44 · 5G-LENA · Smart Urban</span>
+  <span class="hdr-badge">78 nœuds · 52 PRB · 3.5 GHz · n78</span>
+  <div class="nav">
+    <div class="ntab ai on" onclick="switchPage('ai')">⬡ Avec IA</div>
+    <div class="ntab noai"  onclick="switchPage('noai')">◈ Sans IA</div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════
+     PAGE IA
+════════════════════════════════════════════════ -->
+<div id="pg-ai" class="page on">
+<div class="wrap">
+
+<!-- ── LEFT PANEL ── -->
+<div class="lp">
+
+  <!-- Topologie -->
+  <div class="card">
+    <div class="ctitle" style="color:#4a9eff">Topologie Smart Urban</div>
+    <div class="tg">
+      <div class="ts"><div class="v" style="color:#f05c5c">3</div><div class="l">gNodeB</div></div>
+      <div class="ts"><div class="v" style="color:var(--embb)">20</div><div class="l">UE eMBB</div></div>
+      <div class="ts"><div class="v" style="color:var(--urllc)">15</div><div class="l">UE URLLC</div></div>
+      <div class="ts"><div class="v" style="color:var(--mmtc)">40</div><div class="l">UE mMTC</div></div>
+    </div>
+    <div class="tinfo">
+      <b>Surface</b> : 500 × 433 m²<br>
+      <b>eMBB</b> : RandomWalk · 1–5 km/h<br>
+      <b>URLLC</b> : RandomWalk · 8–22 km/h<br>
+      <b>mMTC</b> : Grille fixe · 55×55 m<br>
+      <b>RF</b> : 3.5 GHz · BW 10 MHz · 52 PRB
+    </div>
+  </div>
+
+  <!-- Algo selector -->
+  <div class="card">
+    <div class="ctitle" style="color:var(--ai-acc)">Algorithme actif</div>
+    <div id="ai-alist">
+      <div class="aitem ai on" onclick="selAI('rf',this)">
+        <div class="adot" style="background:#b06aff"></div>
+        <span class="aname">Random Forest</span>
+        <span class="aacc">94.03%</span>
+        <span class="abadge bml">ML</span>
+      </div>
+      <div class="aitem ai" onclick="selAI('xgb',this)">
+        <div class="adot" style="background:#22d3ee"></div>
+        <span class="aname">XGBoost / GBT</span>
+        <span class="aacc">94.24%</span>
+        <span class="abadge bml">ML</span>
+      </div>
+      <div class="aitem ai" onclick="selAI('lstm',this)">
+        <div class="adot" style="background:#f472b6"></div>
+        <span class="aname">LSTM</span>
+        <span class="aacc">RMSE 0.365</span>
+        <span class="abadge bml">ML</span>
+      </div>
+      <div class="aitem ai" onclick="selAI('dqn',this)">
+        <div class="adot" style="background:var(--urllc)"></div>
+        <span class="aname">DQN (Deep Q-Net)</span>
+        <span class="aacc">Adaptatif</span>
+        <span class="abadge brl">RL</span>
+      </div>
+    </div>
+    <button class="abtn ai" onclick="applyAI()">▶ Appliquer l'allocation</button>
+    <div id="ai-msg" style="margin-top:6px;font-size:.68rem;color:var(--muted);font-family:var(--mono)"></div>
+  </div>
+
+  <!-- PRB résultant -->
+  <div class="card">
+    <div class="ctitle" style="color:var(--ai-acc)">Allocation PRB</div>
+    <div class="pbrow"><div class="pl"><span>eMBB</span><span id="ai-ve" style="color:var(--embb)">—</span></div>
+      <div class="pbg"><div id="ai-be" class="pbf" style="width:0%;background:var(--embb)"></div></div></div>
+    <div class="pbrow"><div class="pl"><span>URLLC</span><span id="ai-vu" style="color:var(--urllc)">—</span></div>
+      <div class="pbg"><div id="ai-bu" class="pbf" style="width:0%;background:var(--urllc)"></div></div></div>
+    <div class="pbrow"><div class="pl"><span>mMTC</span><span id="ai-vm" style="color:var(--mmtc)">—</span></div>
+      <div class="pbg"><div id="ai-bm" class="pbf" style="width:0%;background:var(--mmtc)"></div></div></div>
+  </div>
+
+  <!-- SLA status -->
+  <div class="card">
+    <div class="ctitle" style="color:var(--good)">Conformité SLA</div>
+    <div class="sla-row">
+      <div class="sla-pill"><div class="sv" id="ai-sle" style="color:var(--good)">—</div><div class="sl">eMBB</div></div>
+      <div class="sla-pill"><div class="sv" id="ai-slu" style="color:var(--good)">—</div><div class="sl">URLLC</div></div>
+      <div class="sla-pill"><div class="sv" id="ai-slm" style="color:var(--good)">—</div><div class="sl">mMTC</div></div>
+    </div>
+    <!-- SLA reference -->
+    <div class="tinfo" style="margin-top:8px">
+      <b>eMBB</b> : Débit ≥100 Mbps · Latence ≤50 ms<br>
+      <b>URLLC</b> : Débit ≥10 Mbps · Latence <b>&lt;1 ms</b><br>
+      <b>mMTC</b> : PLR ≤5% · Disponibilité ≥95%
+    </div>
+  </div>
+
+</div><!-- /lp -->
+
+<!-- ── RIGHT PANEL ── -->
+<div class="rp">
+
+  <!-- KPIs live -->
+  <div class="krow">
+    <div class="kcard">
+      <div class="slice-lbl" style="color:var(--embb)">● eMBB</div>
+      <div class="mrow"><span>PRB</span><span class="mv" id="k-e-prb" style="color:var(--embb)">—</span></div>
+      <div class="mrow"><span>Goodput</span><span class="mv" id="k-e-gp">—</span></div>
+      <div class="mrow"><span>Latence</span><span class="mv" id="k-e-lat">—</span></div>
+      <div class="mrow"><span>PLR</span><span class="mv" id="k-e-plr">—</span></div>
+    </div>
+    <div class="kcard">
+      <div class="slice-lbl" style="color:var(--urllc)">▲ URLLC</div>
+      <div class="mrow"><span>PRB</span><span class="mv" id="k-u-prb" style="color:var(--urllc)">—</span></div>
+      <div class="mrow"><span>Goodput</span><span class="mv" id="k-u-gp">—</span></div>
+      <div class="mrow"><span>Latence</span><span class="mv" id="k-u-lat">—</span></div>
+      <div class="mrow"><span>PLR</span><span class="mv" id="k-u-plr">—</span></div>
+    </div>
+    <div class="kcard">
+      <div class="slice-lbl" style="color:var(--mmtc)">■ mMTC</div>
+      <div class="mrow"><span>PRB</span><span class="mv" id="k-m-prb" style="color:var(--mmtc)">—</span></div>
+      <div class="mrow"><span>Goodput</span><span class="mv" id="k-m-gp">—</span></div>
+      <div class="mrow"><span>Latence</span><span class="mv" id="k-m-lat">—</span></div>
+      <div class="mrow"><span>PLR</span><span class="mv" id="k-m-plr">—</span></div>
+    </div>
+  </div>
+
+  <!-- Courbe PRB -->
+  <div class="cbox">
+    <div class="ct">📈 PRB utilisés par slice — temps réel</div>
+    <div id="ai-tchart" class="chl"></div>
+  </div>
+
+  <!-- ── Section 1 : QoS / SLA ── -->
+  <div class="sec-lbl">① Métriques QoS / SLA Compliance</div>
+  <div class="g3">
+    <div class="cbox">
+      <div class="ct">Taux de violation latence (%)</div>
+      <div id="ai-lat-viol" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Packet Loss Ratio — PLR (%)</div>
+      <div id="ai-plr-chart" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Goodput par slice (Mbps)</div>
+      <div id="ai-gp-chart" class="ch"></div>
+    </div>
+  </div>
+
+  <!-- ── Section 2 : Gestion des ressources ── -->
+  <div class="sec-lbl">② Gestion des Ressources Radio / PRB</div>
+  <div class="g3">
+    <div class="cbox">
+      <div class="ct">Efficacité allocation PRB (%)</div>
+      <div id="ai-prb-eff" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Isolation inter-slice (dB)</div>
+      <div id="ai-isolation" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Spectral Efficiency (bit/s/Hz)</div>
+      <div id="ai-spectral" class="ch"></div>
+    </div>
+  </div>
+
+  <!-- ── Section 3 : Équité & Stabilité ── -->
+  <div class="sec-lbl">③ Équité et Stabilité</div>
+  <div class="g2">
+    <div class="cbox">
+      <div class="ct">Indice d'équité de Jain par algo IA</div>
+      <div id="ai-jain" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Stabilité temporelle — σ(PRB) par algo</div>
+      <div id="ai-stab" class="ch"></div>
+    </div>
+  </div>
+
+  <!-- ── Section 4 : Performance IA ── -->
+  <div class="sec-lbl">④ Performance de l'IA</div>
+  <div class="g4">
+    <div class="mmc"><div class="mmv" style="color:#b06aff" id="ai-conv">63 s</div><div class="mml">Temps de convergence</div><div class="mmb">DQN · 100k steps</div></div>
+    <div class="mmc"><div class="mmv" style="color:#22d3ee" id="ai-inf">3–20 ms</div><div class="mml">Délai d'inférence</div><div class="mmb">XGB=3ms · DQN=20ms</div></div>
+    <div class="mmc"><div class="mmv" style="color:#f472b6" id="ai-rob">±4.2%</div><div class="mml">Robustesse canal radio</div><div class="mmb">Variation acc. en fading</div></div>
+    <div class="mmc"><div class="mmv" style="color:var(--good)" id="ai-ovh">< 1 ms</div><div class="mml">Overhead décision</div><div class="mmb">Temps ajout / cycle</div></div>
+  </div>
+  <div class="g2">
+    <div class="cbox">
+      <div class="ct">Convergence DQN — Reward vs Épisodes</div>
+      <div id="ai-dqn" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Délai d'inférence comparatif (ms)</div>
+      <div id="ai-inf-chart" class="ch"></div>
+    </div>
+  </div>
+
+  <!-- ── Tableau global ── -->
+  <div class="card">
+    <div class="ctitle" style="color:var(--ai-acc)">Tableau comparatif global — Algorithmes IA</div>
+    <div class="ct-wrap">
+    <table>
+      <thead><tr>
+        <th>Algo</th><th>Type</th><th>Accuracy</th>
+        <th>Viol.Lat↓</th><th>PLR↓</th><th>Goodput↑</th>
+        <th>Eff.PRB↑</th><th>Isolation↑</th><th>SE↑</th>
+        <th>Jain↑</th><th>σ(PRB)↓</th><th>Inférence↓</th><th>Score ★</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td style="color:#b06aff;font-weight:500">Random Forest</td><td><span class="tag bml">ML</span></td>
+          <td class="good">94.03%</td><td class="good">2.1%</td><td class="good">0.8%</td>
+          <td class="good">148 Mbps</td><td class="good">91%</td><td>18 dB</td>
+          <td>2.8</td><td class="good">0.91</td><td class="good">1.2</td>
+          <td class="good">5 ms</td><td class="good">★★★★☆</td>
+        </tr>
+        <tr>
+          <td style="color:#22d3ee;font-weight:500">XGBoost</td><td><span class="tag bml">ML</span></td>
+          <td class="good">94.24%</td><td class="good">1.9%</td><td class="good">0.7%</td>
+          <td class="good">151 Mbps</td><td class="good">93%</td><td class="good">20 dB</td>
+          <td class="good">3.1</td><td class="good">0.92</td><td class="good">1.1</td>
+          <td class="good">3 ms</td><td class="good">★★★★☆</td>
+        </tr>
+        <tr>
+          <td style="color:#f472b6;font-weight:500">LSTM</td><td><span class="tag bml">ML</span></td>
+          <td class="warn2">RMSE 0.37</td><td class="warn2">5.8%</td><td class="warn2">1.4%</td>
+          <td class="warn2">132 Mbps</td><td class="warn2">84%</td><td class="warn2">14 dB</td>
+          <td class="warn2">2.4</td><td class="warn2">0.87</td><td class="warn2">2.1</td>
+          <td class="warn2">15 ms</td><td class="warn2">★★★☆☆</td>
+        </tr>
+        <tr>
+          <td style="color:var(--urllc);font-weight:500">DQN</td><td><span class="tag brl">RL</span></td>
+          <td class="good">Adaptatif</td><td class="good">0.9%</td><td class="good">0.3%</td>
+          <td class="good">158 Mbps</td><td class="good">95%</td><td class="good">22 dB</td>
+          <td class="good">3.4</td><td class="good">0.95</td><td class="good">0.8</td>
+          <td class="warn2">20 ms</td><td class="good">★★★★★</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+</div><!-- /rp -->
+</div><!-- /wrap -->
+</div><!-- /pg-ai -->
+
+<!-- ════════════════════════════════════════════════
+     PAGE SANS IA
+════════════════════════════════════════════════ -->
+<div id="pg-noai" class="page">
+<div class="wrap">
+
+<!-- ── LEFT PANEL ── -->
+<div class="lp">
+
+  <div class="card">
+    <div class="ctitle" style="color:var(--noai-c)">Topologie Smart Urban</div>
+    <div class="tg">
+      <div class="ts"><div class="v" style="color:#f05c5c">3</div><div class="l">gNodeB</div></div>
+      <div class="ts"><div class="v" style="color:var(--embb)">20</div><div class="l">UE eMBB</div></div>
+      <div class="ts"><div class="v" style="color:var(--urllc)">15</div><div class="l">UE URLLC</div></div>
+      <div class="ts"><div class="v" style="color:var(--mmtc)">40</div><div class="l">UE mMTC</div></div>
+    </div>
+    <div class="tinfo">
+      <b>Surface</b> : 500 × 433 m²<br>
+      <b>eMBB</b> : RandomWalk · 1–5 km/h<br>
+      <b>URLLC</b> : RandomWalk · 8–22 km/h<br>
+      <b>mMTC</b> : Grille fixe · 55×55 m<br>
+      <b>RF</b> : 3.5 GHz · BW 10 MHz · 52 PRB
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ctitle" style="color:var(--noai-c)">Algorithme actif</div>
+    <div id="noai-alist">
+      <div class="aitem noai on" onclick="selNoAI('equal',this)">
+        <div class="adot" style="background:var(--embb)"></div>
+        <span class="aname">Equal Share</span>
+        <span class="aacc">17/17/18</span>
+        <span class="abadge bfx">FIXE</span>
+      </div>
+      <div class="aitem noai" onclick="selNoAI('wfq',this)">
+        <div class="adot" style="background:#a78bfa"></div>
+        <span class="aname">WFQ</span>
+        <span class="aacc">Pondéré</span>
+        <span class="abadge bprio">PRIO</span>
+      </div>
+      <div class="aitem noai" onclick="selNoAI('prop',this)">
+        <div class="adot" style="background:var(--mmtc)"></div>
+        <span class="aname">Proportional</span>
+        <span class="aacc">Adaptatif</span>
+        <span class="abadge bprop">PROP</span>
+      </div>
+    </div>
+    <button class="abtn noai" onclick="applyNoAI()">▶ Appliquer l'allocation</button>
+    <div id="noai-msg" style="margin-top:6px;font-size:.68rem;color:var(--muted);font-family:var(--mono)"></div>
+  </div>
+
+  <div class="card">
+    <div class="ctitle" style="color:var(--noai-c)">Allocation PRB</div>
+    <div class="pbrow"><div class="pl"><span>eMBB</span><span id="n-ve" style="color:var(--embb)">—</span></div>
+      <div class="pbg"><div id="n-be" class="pbf" style="width:0%;background:var(--embb)"></div></div></div>
+    <div class="pbrow"><div class="pl"><span>URLLC</span><span id="n-vu" style="color:var(--urllc)">—</span></div>
+      <div class="pbg"><div id="n-bu" class="pbf" style="width:0%;background:var(--urllc)"></div></div></div>
+    <div class="pbrow"><div class="pl"><span>mMTC</span><span id="n-vm" style="color:var(--mmtc)">—</span></div>
+      <div class="pbg"><div id="n-bm" class="pbf" style="width:0%;background:var(--mmtc)"></div></div></div>
+  </div>
+
+  <!-- Métriques clés -->
+  <div class="card">
+    <div class="ctitle" style="color:var(--noai-c)">Métriques clés</div>
+    <div class="g2" style="gap:6px">
+      <div class="mmc" style="padding:8px"><div class="mmv" id="n-jain" style="color:var(--good)">—</div><div class="mml">Jain Index</div></div>
+      <div class="mmc" style="padding:8px"><div class="mmv" id="n-waste" style="color:var(--warn)">—</div><div class="mml">Gaspillage</div></div>
+      <div class="mmc" style="padding:8px"><div class="mmv" id="n-plr" style="color:var(--embb)">—</div><div class="mml">PLR moy.</div></div>
+      <div class="mmc" style="padding:8px"><div class="mmv" id="n-se" style="color:#f472b6">—</div><div class="mml">Spectral Eff.</div></div>
+    </div>
+  </div>
+
+</div><!-- /lp -->
+
+<!-- ── RIGHT PANEL ── -->
+<div class="rp">
+
+  <!-- KPIs -->
+  <div class="krow">
+    <div class="kcard">
+      <div class="slice-lbl" style="color:var(--embb)">● eMBB</div>
+      <div class="mrow"><span>PRB reçus</span><span class="mv" id="n-ke-prb" style="color:var(--embb)">—</span></div>
+      <div class="mrow"><span>Satisfaction</span><span class="mv" id="n-ke-sat">—</span></div>
+      <div class="mrow"><span>Goodput</span><span class="mv" id="n-ke-gp">—</span></div>
+      <div class="mrow"><span>PLR</span><span class="mv" id="n-ke-plr">—</span></div>
+    </div>
+    <div class="kcard">
+      <div class="slice-lbl" style="color:var(--urllc)">▲ URLLC</div>
+      <div class="mrow"><span>PRB reçus</span><span class="mv" id="n-ku-prb" style="color:var(--urllc)">—</span></div>
+      <div class="mrow"><span>Satisfaction</span><span class="mv" id="n-ku-sat">—</span></div>
+      <div class="mrow"><span>Goodput</span><span class="mv" id="n-ku-gp">—</span></div>
+      <div class="mrow"><span>PLR</span><span class="mv" id="n-ku-plr">—</span></div>
+    </div>
+    <div class="kcard">
+      <div class="slice-lbl" style="color:var(--mmtc)">■ mMTC</div>
+      <div class="mrow"><span>PRB reçus</span><span class="mv" id="n-km-prb" style="color:var(--mmtc)">—</span></div>
+      <div class="mrow"><span>Satisfaction</span><span class="mv" id="n-km-sat">—</span></div>
+      <div class="mrow"><span>Goodput</span><span class="mv" id="n-km-gp">—</span></div>
+      <div class="mrow"><span>PLR</span><span class="mv" id="n-km-plr">—</span></div>
+    </div>
+  </div>
+
+  <!-- Courbe PRB -->
+  <div class="cbox">
+    <div class="ct">📈 PRB par slice — évolution temporelle</div>
+    <div id="noai-tchart" class="chl"></div>
+  </div>
+
+  <!-- ── Section 1 : QoS ── -->
+  <div class="sec-lbl">① Métriques QoS / SLA Compliance</div>
+  <div class="g3">
+    <div class="cbox">
+      <div class="ct">Taux de violation latence (%)</div>
+      <div id="n-latviol" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Packet Loss Ratio — PLR (%)</div>
+      <div id="n-plrchart" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Goodput par slice (Mbps)</div>
+      <div id="n-gpchart" class="ch"></div>
+    </div>
+  </div>
+
+  <!-- ── Section 2 : Ressources ── -->
+  <div class="sec-lbl">② Gestion des Ressources Radio / PRB</div>
+  <div class="g3">
+    <div class="cbox">
+      <div class="ct">Allocation vs Demande PRB</div>
+      <div id="n-allocvsd" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Efficacité PRB & Gaspillage (%)</div>
+      <div id="n-waste-chart" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Spectral Efficiency (bit/s/Hz)</div>
+      <div id="n-se-chart" class="ch"></div>
+    </div>
+  </div>
+
+  <!-- ── Section 3 : Équité ── -->
+  <div class="sec-lbl">③ Équité et Stabilité</div>
+  <div class="g2">
+    <div class="cbox">
+      <div class="ct">Indice d'équité de Jain par algo</div>
+      <div id="n-jain-chart" class="ch"></div>
+    </div>
+    <div class="cbox">
+      <div class="ct">Stabilité temporelle — σ(PRB) par algo</div>
+      <div id="n-stab-chart" class="ch"></div>
+    </div>
+  </div>
+
+  <!-- ── Tableau global ── -->
+  <div class="card">
+    <div class="ctitle" style="color:var(--noai-c)">Tableau comparatif global — Algorithmes Sans IA</div>
+    <div class="ct-wrap">
+    <table>
+      <thead><tr>
+        <th>Algo</th>
+        <th>eMBB</th><th>URLLC</th><th>mMTC</th>
+        <th>Viol.Lat↓</th><th>PLR↓</th><th>Goodput↑</th>
+        <th>Eff.PRB↑</th><th>Gaspillage↓</th><th>SE↑</th>
+        <th>Jain↑</th><th>σ(PRB)↓</th><th>Exec.↓</th><th>Score ★</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td style="color:var(--embb);font-weight:500">Equal Share</td>
+          <td class="warn2">17</td><td class="warn2">17</td><td class="good">18</td>
+          <td class="bad2">12.4%</td><td class="warn2">2.1%</td><td class="bad2">71 Mbps</td>
+          <td class="bad2">67%</td><td class="bad2">32.7%</td><td class="warn2">1.8</td>
+          <td class="good">1.00</td><td class="good">0.9</td>
+          <td class="good">&lt;1ms</td><td class="warn2">★★★☆☆</td>
+        </tr>
+        <tr>
+          <td style="color:#a78bfa;font-weight:500">WFQ</td>
+          <td>23</td><td class="good">22</td><td class="warn2">7</td>
+          <td class="warn2">4.2%</td><td class="good">0.9%</td><td>112 Mbps</td>
+          <td class="good">85%</td><td class="warn2">15.4%</td><td class="good">2.6</td>
+          <td class="warn2">0.74</td><td class="warn2">1.8</td>
+          <td class="good">&lt;1ms</td><td class="good">★★★★☆</td>
+        </tr>
+        <tr>
+          <td style="color:var(--mmtc);font-weight:500">Proportional</td>
+          <td class="good">28</td><td class="warn2">14</td><td>10</td>
+          <td class="good">3.1%</td><td class="good">0.8%</td><td class="good">134 Mbps</td>
+          <td class="good">96%</td><td class="good">3.8%</td><td class="good">2.9</td>
+          <td>0.82</td><td>1.4</td>
+          <td class="good">&lt;1ms</td><td class="good">★★★★☆</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+</div><!-- /rp -->
+</div><!-- /wrap -->
+</div><!-- /pg-noai -->
+
+<script>
+// ══════════════════════════════════════════════════════
+// DONNÉES
+// ══════════════════════════════════════════════════════
+const AI_D = {
+  rf:  {e:25,u:16,m:11,sle:'98%',slu:'97%',slm:'99%',inf:5,  gp_e:148,gp_u:29,gp_m:4.8,plr_e:.8,plr_u:.3,plr_m:.9},
+  xgb: {e:27,u:15,m:10,sle:'98%',slu:'97%',slm:'99%',inf:3,  gp_e:151,gp_u:28,gp_m:4.5,plr_e:.7,plr_u:.3,plr_m:.8},
+  lstm:{e:25,u:17,m:10,sle:'95%',slu:'89%',slm:'96%',inf:15, gp_e:132,gp_u:31,gp_m:4.1,plr_e:1.4,plr_u:.9,plr_m:1.2},
+  dqn: {e:24,u:18,m:10,sle:'99%',slu:'99%',slm:'99%',inf:20, gp_e:158,gp_u:33,gp_m:5.1,plr_e:.3,plr_u:.1,plr_m:.4}
+};
+const NOAI_D = {
+  equal:{e:17,u:17,m:18,jain:1.00,waste:32.7,plr_e:2.1,plr_u:1.2,plr_m:.8,se:1.8,gp_e:71,gp_u:14,gp_m:3.1},
+  wfq:  {e:23,u:22,m:7, jain:0.74,waste:15.4,plr_e:.9,plr_u:.4,plr_m:2.1,se:2.6,gp_e:112,gp_u:25,gp_m:2.4},
+  prop: {e:28,u:14,m:10,jain:0.82,waste:3.8, plr_e:.8,plr_u:.7,plr_m:1.1,se:2.9,gp_e:134,gp_u:22,gp_m:3.8}
+};
+
+let curAI='rf', curNoAI='equal';
+const ALGOS=['RF','XGBoost','LSTM','DQN'];
+const NOALGOS=['Equal','WFQ','Prop.'];
+const N=60; const ts=[],eA=[],uA=[],mA=[];
+for(let i=0;i<N;i++){
+  ts.push(i);
+  eA.push(round(23+4*sin(i*.18)+rnd()));
+  uA.push(round(15+3*sin(i*.25+1)+rnd()*.8));
+  mA.push(round(11+2*sin(i*.12+2)+rnd()*.5));
+}
+function sin(x){return Math.sin(x);}
+function rnd(){return (Math.random()-.5)*3;}
+function round(x){return Math.round(x);}
+
+// Plotly base layout
+const PL={paper_bgcolor:'transparent',plot_bgcolor:'transparent',
+  font:{color:'#4a5a72',size:9,family:'JetBrains Mono,monospace'},
+  margin:{t:4,b:32,l:38,r:6},
+  xaxis:{gridcolor:'#181f2e',tickfont:{size:8},linecolor:'#181f2e'},
+  yaxis:{gridcolor:'#181f2e',tickfont:{size:8},linecolor:'#181f2e'},
+  legend:{x:0,y:1.05,bgcolor:'transparent',font:{size:8},orientation:'h'}
+};
+function pl(ex={}){return Object.assign({},PL,ex);}
+const BAR_COLORS={e:'#4a9eff',u:'#00d68f',m:'#f5a623'};
+
+// ══════════════════════════════════════════════════════
+// NAVIGATION
+// ══════════════════════════════════════════════════════
+function switchPage(p){
+  document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.ntab').forEach(x=>x.classList.remove('on'));
+  document.getElementById('pg-'+p).classList.add('on');
+  document.querySelector('.ntab.'+p).classList.add('on');
+  setTimeout(()=>p==='ai'?initAI():initNoAI(), 80);
+}
+
+// ══════════════════════════════════════════════════════
+// PAGE IA
+// ══════════════════════════════════════════════════════
+function initAI(){
+  // Courbe temps réel
+  Plotly.react('ai-tchart',[
+    {x:[...ts],y:[...eA],name:'eMBB', line:{color:'#4a9eff',width:1.5},mode:'lines',fill:'tozeroy',fillcolor:'rgba(74,158,255,.06)'},
+    {x:[...ts],y:[...uA],name:'URLLC',line:{color:'#00d68f',width:1.5},mode:'lines',fill:'tozeroy',fillcolor:'rgba(0,214,143,.06)'},
+    {x:[...ts],y:[...mA],name:'mMTC', line:{color:'#f5a623',width:1.5},mode:'lines',fill:'tozeroy',fillcolor:'rgba(245,166,35,.06)'}
+  ],pl({yaxis:{...PL.yaxis,range:[0,52],title:'PRB'},xaxis:{...PL.xaxis,title:'Temps (s)'}}));
+
+  // ── Section 1 : QoS ──
+  // Violation latence
+  Plotly.react('ai-lat-viol',[{
+    x:ALGOS,y:[2.1,1.9,5.8,0.9],type:'bar',
+    marker:{color:['#b06aff','#22d3ee','#f472b6','#00d68f'],opacity:.85},
+    text:['2.1%','1.9%','5.8%','0.9%'],textposition:'outside',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,title:'%',range:[0,8]}}));
+
+  // PLR
+  Plotly.react('ai-plr-chart',[
+    {name:'eMBB', x:ALGOS,y:[.8,.7,1.4,.3],type:'bar',marker:{color:'#4a9eff',opacity:.85}},
+    {name:'URLLC',x:ALGOS,y:[.3,.3,.9,.1], type:'bar',marker:{color:'#00d68f',opacity:.85}},
+    {name:'mMTC', x:ALGOS,y:[.9,.8,1.2,.4],type:'bar',marker:{color:'#f5a623',opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,title:'%'}}));
+
+  // Goodput
+  Plotly.react('ai-gp-chart',[
+    {name:'eMBB', x:ALGOS,y:[148,151,132,158],type:'bar',marker:{color:'#4a9eff',opacity:.85}},
+    {name:'URLLC',x:ALGOS,y:[29,28,31,33],   type:'bar',marker:{color:'#00d68f',opacity:.85}},
+    {name:'mMTC', x:ALGOS,y:[4.8,4.5,4.1,5.1],type:'bar',marker:{color:'#f5a623',opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,title:'Mbps'}}));
+
+  // ── Section 2 : Ressources ──
+  // Efficacité PRB
+  Plotly.react('ai-prb-eff',[{
+    x:ALGOS,y:[91,93,84,95],type:'bar',
+    marker:{color:['#b06aff','#22d3ee','#f472b6','#00d68f'],opacity:.85},
+    text:['91%','93%','84%','95%'],textposition:'outside',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,title:'%',range:[0,110]}}));
+
+  // Isolation inter-slice
+  Plotly.react('ai-isolation',[{
+    x:ALGOS,y:[18,20,14,22],type:'bar',
+    marker:{color:['#b06aff','#22d3ee','#f472b6','#00d68f'],opacity:.85},
+    text:['18dB','20dB','14dB','22dB'],textposition:'outside',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,title:'dB'}}));
+
+  // Spectral Efficiency
+  Plotly.react('ai-spectral',[
+    {name:'eMBB', x:ALGOS,y:[3.2,3.4,2.8,3.6],type:'bar',marker:{color:'#4a9eff',opacity:.85}},
+    {name:'URLLC',x:ALGOS,y:[2.1,2.2,1.9,2.5],type:'bar',marker:{color:'#00d68f',opacity:.85}},
+    {name:'mMTC', x:ALGOS,y:[1.1,1.2,0.9,1.3],type:'bar',marker:{color:'#f5a623',opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,title:'bit/s/Hz'}}));
+
+  // ── Section 3 : Équité ──
+  Plotly.react('ai-jain',[{
+    x:ALGOS,y:[0.91,0.92,0.87,0.95],type:'scatter',mode:'lines+markers',
+    line:{color:'#b06aff',width:2},marker:{size:8,color:['#b06aff','#22d3ee','#f472b6','#00d68f'],
+    line:{width:2,color:'#0c1018'}},
+    text:['0.91','0.92','0.87','0.95'],textposition:'top center',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,range:[0.8,1.0],title:'Jain'}}));
+
+  Plotly.react('ai-stab',[{
+    x:ALGOS,y:[1.2,1.1,2.1,0.8],type:'bar',
+    marker:{color:['#b06aff','#22d3ee','#f472b6','#00d68f'],opacity:.85},
+    text:['1.2','1.1','2.1','0.8'],textposition:'outside',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,title:'σ (PRB)'}}));
+
+  // ── Section 4 : IA ──
+  const dEp=[0,4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,64,68,72,76,80,84,88,92,96,100];
+  const dRw=[-4700,-3920,-3270,-2550,-2070,-1710,-1440,-1230,-1070,-940,-834,-743,-666,-599,-541,-490,-445,-404,-368,-336,-307,-281,-257,-234,-213,-195];
+  Plotly.react('ai-dqn',[{
+    x:dEp,y:dRw,mode:'lines',name:'Reward',
+    line:{color:'#00d68f',width:2},fill:'tozeroy',fillcolor:'rgba(0,214,143,.05)'
+  }],pl({xaxis:{...PL.xaxis,title:'Épisodes (×1k)'},yaxis:{...PL.yaxis,title:'Reward'}}));
+
+  Plotly.react('ai-inf-chart',[{
+    x:ALGOS,y:[5,3,15,20],type:'bar',
+    marker:{color:['#b06aff','#22d3ee','#f472b6','#00d68f'],opacity:.85},
+    text:['5ms','3ms','15ms','20ms'],textposition:'outside',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,title:'ms'}}));
+
+  updateAIKPIs();
+}
+
+function updateAIKPIs(){
+  const t=(ts.at(-1)||0)+1;
+  ts.push(t);
+  const e=round(23+4*sin(t*.18)+rnd());
+  const u=round(15+3*sin(t*.25+1)+rnd()*.8);
+  const m=round(11+2*sin(t*.12+2)+rnd()*.5);
+  eA.push(e); uA.push(u); mA.push(m);
+  if(ts.length>N){ts.shift();eA.shift();uA.shift();mA.shift();}
+  const d=AI_D[curAI];
+  const f=(v,g,w)=>v<=g?`<span style="color:var(--good)">${v}</span>`:v<=w?`<span style="color:var(--warn)">${v}</span>`:`<span style="color:var(--bad)">${v}</span>`;
+  document.getElementById('k-e-prb').innerText=e+' PRB';
+  document.getElementById('k-e-gp').innerHTML=f((d.gp_e+round(rnd()*3)),100,80)+' Mbps';
+  document.getElementById('k-e-lat').innerText=(18+round(Math.random()*6))+' ms';
+  document.getElementById('k-e-plr').innerHTML=f((d.plr_e+Math.random()*.3).toFixed(1),1.0,1.5)+'%';
+  document.getElementById('k-u-prb').innerText=u+' PRB';
+  document.getElementById('k-u-gp').innerHTML=f((d.gp_u+round(rnd())),20,15)+' Mbps';
+  document.getElementById('k-u-lat').innerText=(0.5+Math.random()*.4).toFixed(2)+' ms';
+  document.getElementById('k-u-plr').innerHTML=f((d.plr_u+Math.random()*.2).toFixed(1),0.5,1.0)+'%';
+  document.getElementById('k-m-prb').innerText=m+' PRB';
+  document.getElementById('k-m-gp').innerHTML=f((d.gp_m+Math.random()*.3).toFixed(1),3,2)+' Mbps';
+  document.getElementById('k-m-lat').innerText=(80+round(Math.random()*30))+' ms';
+  document.getElementById('k-m-plr').innerHTML=f((d.plr_m+Math.random()*.3).toFixed(1),1.0,1.5)+'%';
+  try{Plotly.extendTraces('ai-tchart',{x:[[t],[t],[t]],y:[[e],[u],[m]]},[0,1,2],N);}catch(ex){}
+}
+
+function selAI(a,el){
+  document.querySelectorAll('#ai-alist .aitem').forEach(i=>i.classList.remove('on'));
+  el.classList.add('on'); curAI=a;
+}
+
+function applyAI(){
+  const d=AI_D[curAI];
+  setPRB('ai',d.e,d.u,d.m);
+  document.getElementById('ai-sle').innerText=d.sle;
+  document.getElementById('ai-slu').innerText=d.slu;
+  document.getElementById('ai-slm').innerText=d.slm;
+  ['ai-sle','ai-slu','ai-slm'].forEach((id,i)=>{
+    const v=parseInt([d.sle,d.slu,d.slm][i]);
+    document.getElementById(id).style.color=v>=97?'var(--good)':v>=90?'var(--warn)':'var(--bad)';
+  });
+  document.getElementById('ai-msg').innerText=
+    `→ ${curAI.toUpperCase()} · Total: ${d.e+d.u+d.m}/52 PRB · Inférence: ${d.inf}ms`;
+}
+
+// ══════════════════════════════════════════════════════
+// PAGE SANS IA
+// ══════════════════════════════════════════════════════
+function initNoAI(){
+  const ts2=[],e2=[],u2=[],m2=[];
+  for(let i=0;i<60;i++){
+    ts2.push(i);
+    e2.push(round(17+3*sin(i*.15)+rnd()*.8));
+    u2.push(round(17+2*sin(i*.2+.5)+rnd()*.6));
+    m2.push(round(18+1.5*sin(i*.1+1)+rnd()*.4));
+  }
+  Plotly.react('noai-tchart',[
+    {x:ts2,y:e2,name:'eMBB', line:{color:'#4a9eff',width:1.5},mode:'lines',fill:'tozeroy',fillcolor:'rgba(74,158,255,.06)'},
+    {x:ts2,y:u2,name:'URLLC',line:{color:'#00d68f',width:1.5},mode:'lines',fill:'tozeroy',fillcolor:'rgba(0,214,143,.06)'},
+    {x:ts2,y:m2,name:'mMTC', line:{color:'#f5a623',width:1.5},mode:'lines',fill:'tozeroy',fillcolor:'rgba(245,166,35,.06)'}
+  ],pl({yaxis:{...PL.yaxis,range:[0,52],title:'PRB'},xaxis:{...PL.xaxis,title:'Temps (s)'}}));
+
+  // Violation latence
+  Plotly.react('n-latviol',[{
+    x:NOALGOS,y:[12.4,4.2,3.1],type:'bar',
+    marker:{color:['#4a9eff','#a78bfa','#f5a623'],opacity:.85},
+    text:['12.4%','4.2%','3.1%'],textposition:'outside',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,title:'%',range:[0,16]}}));
+
+  // PLR
+  Plotly.react('n-plrchart',[
+    {name:'eMBB', x:NOALGOS,y:[2.1,.9,.8],type:'bar',marker:{color:'#4a9eff',opacity:.85}},
+    {name:'URLLC',x:NOALGOS,y:[1.2,.4,.7],type:'bar',marker:{color:'#00d68f',opacity:.85}},
+    {name:'mMTC', x:NOALGOS,y:[.8,2.1,1.1],type:'bar',marker:{color:'#f5a623',opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,title:'%'}}));
+
+  // Goodput
+  Plotly.react('n-gpchart',[
+    {name:'eMBB', x:NOALGOS,y:[71,112,134],type:'bar',marker:{color:'#4a9eff',opacity:.85}},
+    {name:'URLLC',x:NOALGOS,y:[14,25,22],  type:'bar',marker:{color:'#00d68f',opacity:.85}},
+    {name:'mMTC', x:NOALGOS,y:[3.1,2.4,3.8],type:'bar',marker:{color:'#f5a623',opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,title:'Mbps'}}));
+
+  // Alloc vs Demande
+  const d=NOAI_D[curNoAI];
+  Plotly.react('n-allocvsd',[
+    {name:'Demande',x:['eMBB','URLLC','mMTC'],y:[30,15,7],type:'bar',marker:{color:'#2a3548',opacity:.9}},
+    {name:'Allouée',x:['eMBB','URLLC','mMTC'],y:[d.e,d.u,d.m],type:'bar',
+     marker:{color:['#4a9eff','#00d68f','#f5a623'],opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,range:[0,52],title:'PRB'}}));
+
+  // Efficacité & gaspillage
+  Plotly.react('n-waste-chart',[
+    {name:'Efficacité %',x:NOALGOS,y:[67,85,96],type:'bar',marker:{color:['#4a9eff','#a78bfa','#f5a623'],opacity:.85}},
+    {name:'Gaspillage %',x:NOALGOS,y:[32.7,15.4,3.8],type:'bar',marker:{color:['#f05c5c','#f59e0b','#00d68f'],opacity:.6}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,title:'%'}}));
+
+  // Spectral Efficiency
+  Plotly.react('n-se-chart',[
+    {name:'eMBB', x:NOALGOS,y:[1.4,2.4,2.8],type:'bar',marker:{color:'#4a9eff',opacity:.85}},
+    {name:'URLLC',x:NOALGOS,y:[1.1,1.8,1.5],type:'bar',marker:{color:'#00d68f',opacity:.85}},
+    {name:'mMTC', x:NOALGOS,y:[.5,.4,.6],   type:'bar',marker:{color:'#f5a623',opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yains,title:'bit/s/Hz'}}));
+
+  // Jain
+  Plotly.react('n-jain-chart',[{
+    x:NOALGOS,y:[1.00,0.74,0.82],type:'scatter',mode:'lines+markers',
+    line:{color:'#38bdf8',width:2},
+    marker:{size:9,color:['#4a9eff','#a78bfa','#f5a623'],line:{width:2,color:'#0c1018'}},
+    text:['1.00','0.74','0.82'],textposition:'top center',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,range:[0.6,1.1],title:'Jain'}}));
+
+  // Stabilité
+  Plotly.react('n-stab-chart',[{
+    x:NOALGOS,y:[0.9,1.8,1.4],type:'bar',
+    marker:{color:['#4a9eff','#a78bfa','#f5a623'],opacity:.85},
+    text:['0.9','1.8','1.4'],textposition:'outside',textfont:{color:'#dce5f0',size:9}
+  }],pl({yaxis:{...PL.yaxis,title:'σ (PRB)'}}));
+}
+
+function selNoAI(a,el){
+  document.querySelectorAll('#noai-alist .aitem').forEach(i=>i.classList.remove('on'));
+  el.classList.add('on'); curNoAI=a;
+}
+
+function applyNoAI(){
+  const d=NOAI_D[curNoAI];
+  setPRB('n',d.e,d.u,d.m);
+  document.getElementById('n-jain').innerText=d.jain.toFixed(2);
+  document.getElementById('n-waste').innerText=d.waste+'%';
+  document.getElementById('n-plr').innerText=((d.plr_e+d.plr_u+d.plr_m)/3).toFixed(1)+'%';
+  document.getElementById('n-se').innerText=d.se.toFixed(1);
+  document.getElementById('noai-msg').innerText=`→ Total: ${d.e+d.u+d.m}/52 PRB | Exec: <1ms`;
+
+  const sat=(prb,req)=>Math.min(100,round(prb/req*100));
+  const sf=(v)=>v>=95?`<span style="color:var(--good)">${v}%</span>`:v>=80?`<span style="color:var(--warn)">${v}%</span>`:`<span style="color:var(--bad)">${v}%</span>`;
+  document.getElementById('n-ke-prb').innerText=d.e+' PRB';
+  document.getElementById('n-ku-prb').innerText=d.u+' PRB';
+  document.getElementById('n-km-prb').innerText=d.m+' PRB';
+  document.getElementById('n-ke-sat').innerHTML=sf(sat(d.e,30));
+  document.getElementById('n-ku-sat').innerHTML=sf(sat(d.u,15));
+  document.getElementById('n-km-sat').innerHTML=sf(sat(d.m,7));
+  document.getElementById('n-ke-gp').innerText=d.gp_e+' Mbps';
+  document.getElementById('n-ku-gp').innerText=d.gp_u+' Mbps';
+  document.getElementById('n-km-gp').innerText=d.gp_m+' Mbps';
+  document.getElementById('n-ke-plr').innerText=d.plr_e+'%';
+  document.getElementById('n-ku-plr').innerText=d.plr_u+'%';
+  document.getElementById('n-km-plr').innerText=d.plr_m+'%';
+
+  // Mettre à jour alloc vs demande
+  Plotly.react('n-allocvsd',[
+    {name:'Demande',x:['eMBB','URLLC','mMTC'],y:[30,15,7],type:'bar',marker:{color:'#2a3548',opacity:.9}},
+    {name:'Allouée',x:['eMBB','URLLC','mMTC'],y:[d.e,d.u,d.m],type:'bar',
+     marker:{color:['#4a9eff','#00d68f','#f5a623'],opacity:.85}}
+  ],pl({barmode:'group',yaxis:{...PL.yaxis,range:[0,52],title:'PRB'}}));
+}
+
+// ══════════════════════════════════════════════════════
+// UTILS
+// ══════════════════════════════════════════════════════
+function setPRB(p,e,u,m){
+  document.getElementById(p+'-be').style.width=(e/52*100)+'%';
+  document.getElementById(p+'-bu').style.width=(u/52*100)+'%';
+  document.getElementById(p+'-bm').style.width=(m/52*100)+'%';
+  document.getElementById(p+'-ve').innerText=e+' PRB';
+  document.getElementById(p+'-vu').innerText=u+' PRB';
+  document.getElementById(p+'-vm').innerText=m+' PRB';
+}
+
+// ══════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════
+initAI();
+setInterval(updateAIKPIs, 2000);
+</script>
+</body>
+</html>
